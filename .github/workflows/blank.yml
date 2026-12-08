@@ -1,0 +1,59 @@
+# Сборка приложения Rider AI для Android из архива «RiderAi vX.Y Android.zip» в корне репозитория.
+# Берётся самый новый архив по номеру версии (v1.3 новее v1.2), поэтому старые архивы удалять не нужно.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'RiderAi*Android*.zip'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачать репозиторий
+        uses: actions/checkout@v4
+
+      - name: Установить Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Найти самый новый архив и распаковать
+        run: |
+          shopt -s nullglob
+          files=(RiderAi*Android*.zip)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::В корне репозитория нет архива вида «RiderAi v1.3 Android.zip»"
+            exit 1
+          fi
+          ZIP=$(printf '%s\n' "${files[@]}" | sort -V | tail -n 1)
+          echo "Собираю архив: $ZIP"
+          echo "Собираю архив: $ZIP" >> "$GITHUB_STEP_SUMMARY"
+          VER=$(printf '%s' "$ZIP" | grep -oE 'v[0-9]+(\.[0-9]+)*' | head -n 1)
+          echo "VER=${VER:-v0}" >> "$GITHUB_ENV"
+          rm -rf unpacked proj
+          mkdir unpacked
+          unzip -q "$ZIP" -d unpacked
+          GRADLEW=$(find unpacked -name gradlew | head -n 1)
+          if [ -z "$GRADLEW" ]; then
+            echo "::error::В архиве не найден проект (файл gradlew)"
+            exit 1
+          fi
+          mv "$(dirname "$GRADLEW")" proj
+
+      - name: Собрать APK
+        working-directory: proj
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Приложить APK к результатам сборки
+        uses: actions/upload-artifact@v4
+        with:
+          name: RiderAi-${{ env.VER }}-apk
+          path: proj/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
